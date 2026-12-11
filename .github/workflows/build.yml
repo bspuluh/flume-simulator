@@ -1,0 +1,57 @@
+name: Build aplikasi Windows & Mac
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependensi
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Buat .exe dengan PyInstaller
+        run: pyinstaller --noconfirm --onefile --windowed --name SimulatorFlume flume_app.py
+
+      - name: Unggah hasil build
+        uses: actions/upload-artifact@v4
+        with:
+          name: SimulatorFlume-windows
+          path: dist/SimulatorFlume.exe
+
+  build-mac:
+    runs-on: macos-latest   # Mac chip Apple (M1 ke atas)
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependensi
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Buat .app dengan PyInstaller
+        run: pyinstaller --noconfirm --windowed --name SimulatorFlume flume_app.py
+
+      # .app dizip dengan ditto agar izin eksekusi & symlink di dalamnya tidak hilang
+      - name: Kemas .app ke zip
+        run: ditto -c -k --keepParent dist/SimulatorFlume.app SimulatorFlume-mac.zip
+
+      - name: Unggah hasil build
+        uses: actions/upload-artifact@v4
+        with:
+          name: SimulatorFlume-mac
+          path: SimulatorFlume-mac.zip

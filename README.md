@@ -7,7 +7,7 @@ V-notch, dan Cipolletti. Versi aplikasi berjendela dari notebook Colab aslinya.
 ## Mengunduh versi Windows (.exe)
 
 1. Buka tab **Actions** di repository GitHub ini.
-2. Pilih run terbaru **"Build aplikasi Windows"** yang berstatus hijau (✓).
+2. Pilih run terbaru **"Build aplikasi Windows & Mac"** yang berstatus hijau (✓).
 3. Di bagian **Artifacts**, unduh **SimulatorFlume-windows** (berupa .zip).
 4. Ekstrak, lalu klik dua kali `SimulatorFlume.exe`.
 
@@ -16,6 +16,19 @@ ditandatangani. Klik **More info → Run anyway**.
 
 Setiap kali ada perubahan yang di-push ke branch `main`, `.exe` baru dibuat
 otomatis. Build juga bisa dijalankan manual dari tab Actions → **Run workflow**.
+
+## Unduh versi Mac (chip Apple M1 ke atas)
+
+1. Login ke GitHub, buka tab **Actions**, lalu klik run **Build aplikasi Windows & Mac** terbaru yang hijau.
+2. Di bagian **Artifacts**, unduh **SimulatorFlume-mac**. Hasilnya `SimulatorFlume-mac.zip` di folder Downloads.
+3. Klik dua kali zip itu sampai muncul `SimulatorFlume-mac.zip` (zip di dalam zip), lalu klik dua kali lagi.
+   Akan muncul **SimulatorFlume.app**. Seret ke folder **Applications**.
+4. Aplikasi belum ditandatangani Apple, jadi jalankan perintah ini sekali di Terminal:
+
+   ```bash
+   xattr -cr /Applications/SimulatorFlume.app
+   ```
+5. Buka SimulatorFlume dari Launchpad atau folder Applications.
 
 ## Menjalankan dari kode (Mac/Windows/Linux)
 
