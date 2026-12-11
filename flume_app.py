@@ -7,6 +7,7 @@ Rumus hidraulika dipertahankan sama dengan notebook; perbedaannya:
   - animasi berjalan langsung (real-time), tidak di-render dulu ke HTML.
 """
 
+import time
 import tkinter as tk
 from tkinter import ttk
 
@@ -16,9 +17,9 @@ import matplotlib
 matplotlib.use("TkAgg")
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
-from matplotlib.animation import FuncAnimation
 from matplotlib.patches import Polygon, Rectangle
 
+FRAME_MS = 33      # target ~30 frame per detik
 G = 9.81
 L = 10.0           # Panjang flume (m)
 X_BANGUNAN = 5.0   # Posisi bangunan (m)
@@ -188,6 +189,7 @@ class SliderBaris:
     def __init__(self, parent, row, teks, dari, ke, step, nilai, fmt, on_change):
         self.step, self.fmt, self.on_change = step, fmt, on_change
         self.var = tk.DoubleVar(value=nilai)
+        self._terakhir = nilai
         self.label = ttk.Label(parent, text=teks)
         self.scale = ttk.Scale(parent, from_=dari, to=ke, variable=self.var,
                                command=self._geser, length=210)
@@ -200,10 +202,13 @@ class SliderBaris:
 
     def _geser(self, _=None):
         lo = float(self.scale.cget("from"))
-        v = lo + round((self.var.get() - lo) / self.step) * self.step
-        self.var.set(round(v, 6))
-        self._tampilkan()
-        self.on_change()
+        v = round(lo + round((self.var.get() - lo) / self.step) * self.step, 6)
+        self.var.set(v)
+        # hitung ulang hanya bila nilainya benar-benar pindah ke langkah berikutnya
+        if v != getattr(self, "_terakhir", None):
+            self._terakhir = v
+            self._tampilkan()
+            self.on_change()
 
     def _tampilkan(self):
         self.nilai.config(text=format(self.get(), self.fmt))
@@ -279,18 +284,23 @@ class FlumeApp:
         self.canvas = FigureCanvasTkAgg(self.fig, master=root)
         self.canvas.get_tk_widget().pack(side="right", fill="both", expand=True)
 
+        # Blitting: bagian statis grafik disimpan sebagai gambar latar setiap kali
+        # grafik digambar penuh; tiap frame animasi hanya air dan partikel yang
+        # digambar ulang di atas latar itu.
+        self.latar = None
+        self.canvas.mpl_connect("draw_event", self._simpan_latar)
+
         self.atur_visibilitas()
         self.bangun_ulang()
-        self.anim = FuncAnimation(self.fig, self.update, interval=50,
-                                  blit=False, cache_frame_data=False)
+        self.root.after(FRAME_MS, self._tick)
 
     # --- Interaksi ---
     def parameter_berubah(self):
         self.atur_visibilitas()
-        # tunda sedikit agar menggeser slider tetap lancar
+        # gabungkan gerakan slider yang sangat rapat menjadi satu perhitungan ulang
         if self._after_id:
             self.root.after_cancel(self._after_id)
-        self._after_id = self.root.after(120, self.bangun_ulang)
+        self._after_id = self.root.after(30, self.bangun_ulang)
 
     def atur_visibilitas(self):
         jenis = self.jenis.get()
@@ -304,10 +314,6 @@ class FlumeApp:
     def toggle_jalan(self):
         self.berjalan = not self.berjalan
         self.tombol.config(text="⏸  Jeda" if self.berjalan else "▶  Jalankan")
-        if self.berjalan:
-            self.anim.event_source.start()
-        else:
-            self.anim.event_source.stop()
 
     def parameter(self):
         return {
@@ -334,13 +340,17 @@ class FlumeApp:
         ax.plot(x, zd + s["yn"], "g--", linewidth=1.1, label=f"Normal (yn={s['yn']:.2f} m)")
         ax.plot(x, zd + s["yc"], "r:", linewidth=1.3, label=f"Kritis (yc={s['yc']:.2f} m)")
 
+        # Bangunan ikut "animated" agar digambar ulang di atas air pada tiap frame
+        self.bangunan = []
         if jenis == "Ambang Lebar (Broad-Crested)":
-            ax.add_patch(Rectangle((X_BANGUNAN - 0.25, zb), 0.5, p["P"], color="dimgray", zorder=5))
+            self.bangunan.append(ax.add_patch(Rectangle(
+                (X_BANGUNAN - 0.25, zb), 0.5, p["P"], color="dimgray", zorder=5, animated=True)))
         elif jenis in PELIMPAH_TIPIS:
-            ax.plot([X_BANGUNAN, X_BANGUNAN], [zb, zb + p["P"]], color="dimgray", linewidth=5, zorder=5)
+            self.bangunan += ax.plot([X_BANGUNAN, X_BANGUNAN], [zb, zb + p["P"]], color="dimgray",
+                                     linewidth=5, zorder=5, animated=True)
         elif jenis == "Pintu Sorong (Sluice Gate)":
-            ax.plot([X_BANGUNAN, X_BANGUNAN], [zb + p["a"], max(s["z_air"]) + 0.15],
-                    color="darkred", linewidth=6, zorder=5)
+            self.bangunan += ax.plot([X_BANGUNAN, X_BANGUNAN], [zb + p["a"], max(s["z_air"]) + 0.15],
+                                     color="darkred", linewidth=6, zorder=5, animated=True)
 
         ax.set_title(f"{jenis}\n{s['info']}", fontsize=10, fontweight="bold")
         ax.set_xlabel("Panjang Flume (m)")
@@ -351,16 +361,16 @@ class FlumeApp:
         ax.grid(True, linestyle="--", alpha=0.4)
 
         self.poly_air = Polygon(np.zeros((2, 2)), closed=True, color="deepskyblue",
-                                alpha=0.5, zorder=2)
+                                alpha=0.5, zorder=2, animated=True)
         ax.add_patch(self.poly_air)
-        self.line_air, = ax.plot([], [], "b-", linewidth=2, zorder=3)
+        self.line_air, = ax.plot([], [], "b-", linewidth=2, zorder=3, animated=True)
 
         rng = np.random.default_rng(42)
         self.px = rng.uniform(0, L, 80)
         self.py_ratio = rng.uniform(0.15, 0.88, 80)
         self.rng = rng
         self.scat = ax.scatter([], [], color="white", edgecolors="navy", s=22,
-                               alpha=0.85, zorder=4)
+                               alpha=0.85, zorder=4, animated=True)
 
         self.gambar_penampang()
 
@@ -370,7 +380,7 @@ class FlumeApp:
                 f"{s['info']}")
         self.hasil.config(text=teks)
 
-        self.update(self.frame_no)
+        self.langkah()
         self.canvas.draw_idle()
 
     def gambar_penampang(self):
@@ -410,7 +420,26 @@ class FlumeApp:
         ax.grid(True, linestyle=":", alpha=0.5)
 
     # --- Animasi ---
-    def update(self, _frame=None):
+    def _simpan_latar(self, _event):
+        self.latar = self.canvas.copy_from_bbox(self.fig.bbox)
+        self._gambar_bergerak()
+
+    def _gambar_bergerak(self):
+        for artist in (self.poly_air, self.line_air, self.scat, *self.bangunan):
+            self.ax1.draw_artist(artist)
+
+    def _tick(self):
+        mulai = time.perf_counter()
+        if self.berjalan and self.latar is not None:
+            self.langkah()
+            self.canvas.restore_region(self.latar)
+            self._gambar_bergerak()
+            self.canvas.blit(self.fig.bbox)
+        lama_ms = (time.perf_counter() - mulai) * 1000
+        self.root.after(max(1, int(FRAME_MS - lama_ms)), self._tick)
+
+    def langkah(self):
+        """Maju satu frame: geser riak permukaan dan partikel."""
         s, p = self.s, self.p
         self.frame_no += 1
         x, zd = s["x"], s["z_dasar"]
@@ -443,7 +472,6 @@ class FlumeApp:
             pz = np.where(dekat, np.maximum(pz, zd_p + p["P"] + 0.015), pz)
 
         self.scat.set_offsets(np.c_[self.px, pz])
-        return self.line_air, self.poly_air, self.scat
 
 
 def main():
